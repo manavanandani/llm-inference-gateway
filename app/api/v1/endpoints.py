@@ -1,37 +1,26 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Depends
+from app.models.chat import ChatCompletionRequest, ChatCompletionResponse
+from app.services.router import RouterService
 
 router = APIRouter()
 
-@router.post("/chat/completions", tags=["Inference"])
-async def chat_completions(payload: dict):
+# Dependency Injection for RouterService
+def get_router_service():
+    return RouterService()
+
+@router.post("/chat/completions", response_model=ChatCompletionResponse, tags=["Inference"])
+async def chat_completions(
+    request: ChatCompletionRequest,
+    service: RouterService = Depends(get_router_service)
+):
     """
     Unified endpoint for chat completions.
-    Routes to the best provider based on policy.
+    Routes to the best provider based on policy, checks cache, and handles failover.
     """
-    # Logic to be implemented:
-    # 1. Validate request
-    # 2. Check cache
-    # 3. Select provider
-    # 4. Forward request
-    # 5. Store metrics
-    return {
-        "id": "chatcmpl-mock-123",
-        "object": "chat.completion",
-        "created": 1234567890,
-        "model": "gpt-4-mock",
-        "choices": [
-            {
-                "index": 0,
-                "message": {
-                    "role": "assistant",
-                    "content": "This is a mock response from the LLM Gateway."
-                },
-                "finish_reason": "stop"
-            }
-        ],
-        "usage": {
-            "prompt_tokens": 10,
-            "completion_tokens": 20,
-            "total_tokens": 30
-        }
-    }
+    try:
+        response = await service.route_request(request)
+        return response
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Internal Gateway Error")

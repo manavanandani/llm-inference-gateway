@@ -3,8 +3,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.v1.endpoints import router as api_router
 from app.core.logging import setup_logging
-
-setup_logging()
+from app.utils.metrics import REQUEST_COUNT, REQUEST_LATENCY
+from prometheus_client import make_asgi_app
+import time
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -23,6 +24,27 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Prometheus Metrics Middleware
+@app.middleware("http")
+async def metrics_middleware(request, call_next):
+    start_time = time.time()
+    response = await call_next(request)
+    duration = time.time() - start_time
+    
+    REQUEST_COUNT.labels(
+        method=request.method,
+        endpoint=request.url.path,
+        status_code=response.status_code
+    ).inc()
+    
+    REQUEST_LATENCY.labels(endpoint=request.url.path).observe(duration)
+    
+    return response
+
+# Expose /metrics endpoint
+metrics_app = make_asgi_app()
+app.mount("/metrics", metrics_app)
 
 # Include Router
 app.include_router(api_router, prefix=settings.API_V1_STR)
